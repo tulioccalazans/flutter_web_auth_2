@@ -6,17 +6,40 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Log
 
-class CallbackActivity : Activity() {
+open class CallbackActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        Log.d(LOG_TAG, "CallbackActivity.onCreate: intent=$intent, data=${intent?.data}")
 
         val url = intent?.data ?: fixAutoVerifyNotWorks(intent)
         val scheme = url?.scheme
 
         if (scheme != null) {
-            FlutterWebAuth2Plugin.callbacks.remove(scheme)?.success(url.toString())
+            val callback = FlutterWebAuth2Plugin.callbacks.remove(scheme)
+            if (callback != null) {
+                Log.i(LOG_TAG, "App is alive. Resolving callback for scheme: $scheme")
+                callback.success(url.toString())
+            } else {
+                // APP IS DEAD: Forward to MainActivity via the system launcher intent
+                Log.w(LOG_TAG, "App process is dead. Forwarding callback URI to launcher activity: $url")
+                val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+                if (launchIntent != null) {
+                    val mainIntent = Intent(Intent.ACTION_VIEW, url)
+                    mainIntent.component = launchIntent.component
+                    // FLAG_ACTIVITY_CLEAR_TASK ensures that the zombie MainActivity is removed
+                    // and a new instance receives the link in onCreate.
+                    mainIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                    startActivity(mainIntent)
+                    finish()
+                    return
+                }
+            }
+        } else {
+            Log.w(LOG_TAG, "CallbackActivity: No scheme found in URL: $url")
         }
         returnToAuthTask(AuthenticationManagementActivity.createResponseHandlingIntent(this))
         finish()

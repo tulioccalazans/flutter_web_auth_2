@@ -60,19 +60,47 @@ class AuthenticationManagementActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        Log.d(LOG_TAG, "AuthenticationManagementActivity.onCreate: intent=$intent, data=${intent?.data}, savedInstance=${savedInstanceState != null}")
+
         // Register the activity result launcher
         authLauncher = AuthTabIntent.registerActivityResultLauncher(this, this::handleAuthResult)
 
         if (savedInstanceState == null) {
+            // If it’s a new execution and we have no callbacks, we close.
+            if (FlutterWebAuth2Plugin.callbacks.isEmpty()) {
+                Log.w(LOG_TAG, "No callbacks and no saved state. Finishing.")
+                finish()
+                return
+            }
             extractState(intent.extras)
         } else {
+            // RECOVERY MODE: The app was killed.
+            // We do not check for 'callbacks' here, as they will always be empty.
+            // We need to stay alive so that the 'authLauncher' can receive the result from the browser.
             extractState(savedInstanceState)
         }
     }
 
     private fun handleAuthResult(result: AuthResult) {
         val callback = FlutterWebAuth2Plugin.callbacks[callbackScheme]
+        val uri = result.resultUri
+
         if (callback == null) {
+            // APP DIED: We forward the received URI to the MainActivity
+            if (uri != null) {
+                Log.w(LOG_TAG, "App process dead. FORCING clean start of MainActivity with URI: $uri")
+                val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
+                if (launchIntent != null) {
+                    val mainIntent = Intent(Intent.ACTION_VIEW, uri)
+                    mainIntent.component = launchIntent.component
+                    // FLAG_ACTIVITY_CLEAR_TASK is the key: it removes the "zombie" MainActivity that Android
+                    // attempted to restore and ensures that the new instance receives this intent in onCreate.
+                    mainIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+                    startActivity(mainIntent)
+                }
+            } else {
+                Log.w(LOG_TAG, "App process dead and no result URI found. ResultCode: ${result.resultCode}")
+            }
             finish()
             return
         }
