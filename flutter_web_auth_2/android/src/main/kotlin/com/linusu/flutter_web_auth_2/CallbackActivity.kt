@@ -6,14 +6,11 @@ import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
-import android.util.Log
 
 open class CallbackActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-
-        Log.d(LOG_TAG, "CallbackActivity.onCreate: intent=$intent, data=${intent?.data}")
 
         val url = intent?.data ?: fixAutoVerifyNotWorks(intent)
         val scheme = url?.scheme
@@ -21,31 +18,24 @@ open class CallbackActivity : Activity() {
         if (scheme != null) {
             val callback = FlutterWebAuth2Plugin.callbacks.remove(scheme)
             if (callback != null) {
-                Log.i(LOG_TAG, "App is alive. Resolving callback for scheme: $scheme")
                 callback.success(url.toString())
             } else {
-                // APP IS DEAD: Forward to MainActivity via the system launcher intent
-                Log.w(LOG_TAG, "App process is dead. Forwarding callback URI to launcher activity: $url")
-                val launchIntent = packageManager.getLaunchIntentForPackage(packageName)
-                if (launchIntent != null) {
-                    val mainIntent = Intent(Intent.ACTION_VIEW, url)
-                    mainIntent.component = launchIntent.component
-                    // FLAG_ACTIVITY_CLEAR_TASK ensures that the zombie MainActivity is removed
-                    // and a new instance receives the link in onCreate.
-                    mainIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                    startActivity(mainIntent)
-                    finish()
-                    return
-                }
+                // Allows subclasses to handle redirects when the application process was killed.
+                handleRedirectionWithoutCallback(url)
             }
-        } else {
-            Log.w(LOG_TAG, "CallbackActivity: No scheme found in URL: $url")
         }
         returnToAuthTask(AuthenticationManagementActivity.createResponseHandlingIntent(this))
         finish()
     }
 
-    private fun returnToAuthTask(intent: Intent) {
+    /**
+     * Hook for subclasses to handle redirects when no callback is found (e.g. process death).
+     */
+    protected open fun handleRedirectionWithoutCallback(url: Uri?) {
+        // To be overridden in subclasses
+    }
+
+    protected open fun returnToAuthTask(intent: Intent) {
         val authTaskId = AuthenticationManagementActivity.authTaskId
         if (authTaskId != -1 && authTaskId != taskId) {
             val authTask = getSystemService(ActivityManager::class.java)?.appTasks?.firstOrNull {
@@ -83,7 +73,7 @@ open class CallbackActivity : Activity() {
      *     <data android:mimeType="text/plain" />
      *</intent-filter>
      */
-    private fun fixAutoVerifyNotWorks(intent: Intent?): Uri? {
+    protected open fun fixAutoVerifyNotWorks(intent: Intent?): Uri? {
         if (intent?.action == Intent.ACTION_SEND && "text/plain" == intent.type) {
             return intent.getStringExtra(Intent.EXTRA_TEXT)?.let {
                 try {

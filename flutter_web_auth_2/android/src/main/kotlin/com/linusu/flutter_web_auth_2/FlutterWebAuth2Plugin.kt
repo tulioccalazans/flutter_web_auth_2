@@ -22,6 +22,11 @@ class FlutterWebAuth2Plugin(
 ) : MethodCallHandler, FlutterPlugin, ActivityAware {
     companion object {
         val callbacks = mutableMapOf<String, Result>()
+        
+        /**
+         * Allows the application to register a custom AuthenticationManagementActivity subclass.
+         */
+        var authenticationActivityClass: Class<out Activity> = AuthenticationManagementActivity::class.java
     }
 
     private fun initInstance(messenger: BinaryMessenger, context: Context) {
@@ -47,7 +52,8 @@ class FlutterWebAuth2Plugin(
                 val options = call.argument<Map<String, Any>>("options")!!
 
                 callbacks[callbackUrlScheme] = resultCallback
-                activity?.startActivity(Intent(activity, AuthenticationManagementActivity::class.java).apply {
+                // Use the configured activity class
+                activity?.startActivity(Intent(activity, authenticationActivityClass).apply {
                     putExtra(AuthenticationManagementActivity.KEY_AUTH_URI, url)
                     putExtra(AuthenticationManagementActivity.KEY_AUTH_OPTION_INTENT_FLAGS, options["intentFlags"] as Int)
                     putExtra(AuthenticationManagementActivity.KEY_AUTH_OPTION_TARGET_PACKAGE, findTargetBrowserPackageName(options))
